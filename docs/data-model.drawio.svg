@@ -1,0 +1,81 @@
+<svg content='&lt;mxfile host="app.diagrams.net"&gt;&#10;  &lt;diagram id="data-model" name="Data model"&gt;&#10;    &lt;mxGraphModel dx="800" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="600" pageHeight="900" math="0" shadow="0"&gt;&#10;      &lt;root&gt;&#10;        &lt;mxCell id="0"/&gt;&#10;        &lt;mxCell id="1" parent="0"/&gt;&#10;&#10;        &lt;mxCell id="lake" value="LAKEHOUSE (Iceberg on S3 + Glue)" style="rounded=1;absoluteArcSize=1;arcSize=28;container=1;collapsible=0;fillColor=#eef7f7;strokeColor=#9cc5c8;strokeWidth=1.5;verticalAlign=top;spacingTop=14;fontSize=22;fontStyle=1;whiteSpace=wrap;" vertex="1" parent="1"&gt;&#10;          &lt;mxGeometry x="20" y="15" width="560" height="870" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;&#10;        &lt;!-- Bronze --&gt;&#10;        &lt;mxCell id="bronze" value="BRONZE - Raw CDC Events" style="rounded=1;absoluteArcSize=1;arcSize=20;container=1;collapsible=0;fillColor=#d4e9f3;strokeColor=#8ab8cf;strokeWidth=1.5;verticalAlign=top;spacingTop=10;fontSize=17;fontStyle=1;whiteSpace=wrap;" vertex="1" parent="lake"&gt;&#10;          &lt;mxGeometry x="20" y="57" width="520" height="215" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="raw" value="raw_events" style="swimlane;rounded=1;arcSize=6;startSize=30;fontSize=15;fontStyle=0;fillColor=#e8f2f7;swimlaneFillColor=#ffffff;strokeColor=#777777;collapsible=0;" vertex="1" parent="bronze"&gt;&#10;          &lt;mxGeometry x="110" y="43" width="300" height="150" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="raw_cols" value="kafka_offset (one row per Kafka event)&amp;lt;br&amp;gt;event (Debezium JSON as text):&amp;lt;br&amp;gt;&amp;amp;nbsp;&amp;amp;nbsp;&amp;amp;nbsp;&amp;amp;nbsp;op (c / u / d / r)&amp;lt;br&amp;gt;&amp;amp;nbsp;&amp;amp;nbsp;&amp;amp;nbsp;&amp;amp;nbsp;source.table, source.lsn&amp;lt;br&amp;gt;&amp;amp;nbsp;&amp;amp;nbsp;&amp;amp;nbsp;&amp;amp;nbsp;before / after snapshots" style="text;html=1;align=left;verticalAlign=top;spacingLeft=16;spacingTop=6;fontSize=13;fontColor=#333333;whiteSpace=wrap;" vertex="1" parent="raw"&gt;&#10;          &lt;mxGeometry y="30" width="300" height="120" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="bronze_note" value="Written by the Iceberg sink" style="text;align=right;fontSize=12;fontColor=#444444;" vertex="1" parent="bronze"&gt;&#10;          &lt;mxGeometry x="260" y="193" width="245" height="20" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;&#10;        &lt;!-- Silver --&gt;&#10;        &lt;mxCell id="silver" value="SILVER - Current-State Tables" style="rounded=1;absoluteArcSize=1;arcSize=20;container=1;collapsible=0;fillColor=#e6d3ee;strokeColor=#b896c8;strokeWidth=1.5;verticalAlign=top;spacingTop=10;fontSize=17;fontStyle=1;whiteSpace=wrap;" vertex="1" parent="lake"&gt;&#10;          &lt;mxGeometry x="20" y="305" width="520" height="290" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="changes" value="changes" style="rounded=1;arcSize=15;fillColor=#ffffff;strokeColor=#777777;align=left;spacingLeft=14;fontSize=14;" vertex="1" parent="silver"&gt;&#10;          &lt;mxGeometry x="25" y="45" width="190" height="34" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="latest" value="latest_changes" style="rounded=1;arcSize=15;fillColor=#ffffff;strokeColor=#777777;align=left;spacingLeft=14;fontSize=14;" vertex="1" parent="silver"&gt;&#10;          &lt;mxGeometry x="280" y="45" width="210" height="34" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="changes_note" value="deduped, ordered by LSN" style="text;align=left;fontSize=12;fontColor=#444444;" vertex="1" parent="silver"&gt;&#10;          &lt;mxGeometry x="25" y="83" width="190" height="20" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="latest_note" value="newest change per row" style="text;align=left;fontSize=12;fontColor=#444444;" vertex="1" parent="silver"&gt;&#10;          &lt;mxGeometry x="280" y="83" width="160" height="20" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="customers" value="customers_current" style="rounded=1;arcSize=15;fillColor=#ffffff;strokeColor=#777777;align=left;spacingLeft=14;fontSize=15;" vertex="1" parent="silver"&gt;&#10;          &lt;mxGeometry x="25" y="120" width="250" height="36" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="subscriptions" value="subscriptions_current" style="rounded=1;arcSize=15;fillColor=#ffffff;strokeColor=#777777;align=left;spacingLeft=14;fontSize=15;" vertex="1" parent="silver"&gt;&#10;          &lt;mxGeometry x="25" y="168" width="250" height="36" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="plans" value="plans_current" style="rounded=1;arcSize=15;fillColor=#ffffff;strokeColor=#777777;align=left;spacingLeft=14;fontSize=15;" vertex="1" parent="silver"&gt;&#10;          &lt;mxGeometry x="25" y="216" width="250" height="36" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="silver_note" value="Rebuilt from CDC by dbt every 5 minutes" style="text;align=right;fontSize=12;fontColor=#444444;" vertex="1" parent="silver"&gt;&#10;          &lt;mxGeometry x="260" y="262" width="245" height="20" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;&#10;        &lt;!-- Gold --&gt;&#10;        &lt;mxCell id="gold" value="GOLD - Analytical Facts" style="rounded=1;absoluteArcSize=1;arcSize=20;container=1;collapsible=0;fillColor=#f6e7b8;strokeColor=#d2b860;strokeWidth=1.5;verticalAlign=top;spacingTop=10;fontSize=17;fontStyle=1;whiteSpace=wrap;" vertex="1" parent="lake"&gt;&#10;          &lt;mxGeometry x="20" y="628" width="520" height="222" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="fact" value="fact_subscription_lifecycle" style="swimlane;rounded=1;arcSize=6;startSize=30;fontSize=15;fontStyle=0;fillColor=#fbf3dc;swimlaneFillColor=#ffffff;strokeColor=#777777;collapsible=0;" vertex="1" parent="gold"&gt;&#10;          &lt;mxGeometry x="80" y="43" width="360" height="152" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="fact_cols" value="subscription_id, event_number&amp;lt;br&amp;gt;customer_id, event_type, changed_at&amp;lt;br&amp;gt;from_status, to_status&amp;lt;br&amp;gt;from_plan_id, to_plan_id&amp;lt;br&amp;gt;mrr_delta, mrr" style="text;html=1;align=left;verticalAlign=top;spacingLeft=16;spacingTop=6;fontSize=13;fontColor=#333333;whiteSpace=wrap;" vertex="1" parent="fact"&gt;&#10;          &lt;mxGeometry y="30" width="360" height="122" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="gold_note" value="Built from changes, full history every run" style="text;align=right;fontSize=12;fontColor=#444444;" vertex="1" parent="gold"&gt;&#10;          &lt;mxGeometry x="260" y="198" width="245" height="20" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;&#10;        &lt;!-- Arrows --&gt;&#10;        &lt;mxCell id="e1" style="endArrow=block;endFill=1;strokeWidth=1.5;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="bronze" target="silver"&gt;&#10;          &lt;mxGeometry relative="1" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="e2" style="endArrow=block;endFill=1;strokeWidth=1.5;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="silver" target="gold"&gt;&#10;          &lt;mxGeometry relative="1" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="e3" style="endArrow=block;endFill=1;strokeWidth=1.5;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="changes" target="latest"&gt;&#10;          &lt;mxGeometry relative="1" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;endFill=1;strokeWidth=1.5;exitX=0.857;exitY=1;entryX=1;entryY=0.5;" edge="1" parent="1" source="latest" target="customers"&gt;&#10;          &lt;mxGeometry relative="1" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;endFill=1;strokeWidth=1.5;exitX=0.857;exitY=1;entryX=1;entryY=0.5;" edge="1" parent="1" source="latest" target="subscriptions"&gt;&#10;          &lt;mxGeometry relative="1" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;        &lt;mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;endFill=1;strokeWidth=1.5;exitX=0.857;exitY=1;entryX=1;entryY=0.5;" edge="1" parent="1" source="latest" target="plans"&gt;&#10;          &lt;mxGeometry relative="1" as="geometry"/&gt;&#10;        &lt;/mxCell&gt;&#10;      &lt;/root&gt;&#10;    &lt;/mxGraphModel&gt;&#10;  &lt;/diagram&gt;&#10;&lt;/mxfile&gt;&#10;' xmlns="http://www.w3.org/2000/svg" width="600" height="900" viewBox="0 0 600 900" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="9" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,0 L5,10 z" fill="#333"/>
+    </marker>
+    <g id="tbl">
+      <rect width="18" height="14" rx="2" fill="#fbf3dc" stroke="#555"/>
+      <path d="M0,4.5 H18 M0,9.5 H18 M6,0 V14 M12,0 V14" stroke="#555" fill="none"/>
+    </g>
+  </defs>
+
+  <rect width="600" height="900" fill="#fff"/>
+  <rect x="20" y="15" width="560" height="870" rx="14" fill="#eef7f7" stroke="#9cc5c8" stroke-width="1.5"/>
+  <text x="300" y="52" text-anchor="middle" font-size="22" font-weight="700" fill="#222">LAKEHOUSE (Iceberg on S3 + Glue)</text>
+
+  <!-- Bronze -->
+  <rect x="40" y="72" width="520" height="215" rx="10" fill="#d4e9f3" stroke="#8ab8cf" stroke-width="1.5"/>
+  <text x="300" y="100" text-anchor="middle" font-size="17" font-weight="700" fill="#222">BRONZE - Raw CDC Events</text>
+  <rect x="150" y="115" width="300" height="150" rx="6" fill="#fff" stroke="#777"/>
+  <rect x="150" y="115" width="300" height="30" rx="6" fill="#e8f2f7" stroke="#777"/>
+  <use href="#tbl" x="170" y="123"/>
+  <text x="198" y="135" font-size="15" fill="#222">raw_events</text>
+  <g font-size="13" fill="#333">
+    <text x="168" y="166">kafka_offset   (one row per Kafka event)</text>
+    <text x="168" y="188">event   (Debezium JSON as text):</text>
+    <text x="188" y="208">op  (c / u / d / r)</text>
+    <text x="188" y="226">source.table, source.lsn</text>
+    <text x="188" y="244">before / after  snapshots</text>
+  </g>
+  <text x="545" y="278" text-anchor="end" font-size="12" fill="#444">Written by the Iceberg sink</text>
+
+  <line x1="300" y1="287" x2="300" y2="315" stroke="#333" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Silver -->
+  <rect x="40" y="320" width="520" height="290" rx="10" fill="#e6d3ee" stroke="#b896c8" stroke-width="1.5"/>
+  <text x="300" y="348" text-anchor="middle" font-size="17" font-weight="700" fill="#222">SILVER - Current-State Tables</text>
+  <g font-size="14" fill="#222">
+    <rect x="65" y="365" width="190" height="34" rx="6" fill="#fff" stroke="#777"/>
+    <use href="#tbl" x="78" y="375"/><text x="104" y="387">changes</text>
+    <rect x="320" y="365" width="210" height="34" rx="6" fill="#fff" stroke="#777"/>
+    <use href="#tbl" x="333" y="375"/><text x="359" y="387">latest_changes</text>
+  </g>
+  <line x1="255" y1="382" x2="313" y2="382" stroke="#333" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <g font-size="12" fill="#444">
+    <text x="70" y="418">deduped, ordered by LSN</text>
+    <text x="325" y="418">newest change per row</text>
+  </g>
+  <g font-size="15" fill="#222">
+    <rect x="65" y="440" width="250" height="36" rx="6" fill="#fff" stroke="#777"/>
+    <use href="#tbl" x="78" y="451"/><text x="104" y="464">customers_current</text>
+    <rect x="65" y="488" width="250" height="36" rx="6" fill="#fff" stroke="#777"/>
+    <use href="#tbl" x="78" y="499"/><text x="104" y="512">subscriptions_current</text>
+    <rect x="65" y="536" width="250" height="36" rx="6" fill="#fff" stroke="#777"/>
+    <use href="#tbl" x="78" y="547"/><text x="104" y="560">plans_current</text>
+  </g>
+  <g stroke="#333" stroke-width="1.5" fill="none">
+    <path d="M500,399 V554"/>
+    <path d="M500,458 H322" marker-end="url(#arrow)"/>
+    <path d="M500,506 H322" marker-end="url(#arrow)"/>
+    <path d="M500,554 H322" marker-end="url(#arrow)"/>
+  </g>
+  <text x="545" y="598" text-anchor="end" font-size="12" fill="#444">Rebuilt from CDC by dbt every 5 minutes</text>
+
+  <line x1="300" y1="610" x2="300" y2="638" stroke="#333" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Gold -->
+  <rect x="40" y="643" width="520" height="222" rx="10" fill="#f6e7b8" stroke="#d2b860" stroke-width="1.5"/>
+  <text x="300" y="671" text-anchor="middle" font-size="17" font-weight="700" fill="#222">GOLD - Analytical Facts</text>
+  <rect x="120" y="686" width="360" height="152" rx="6" fill="#fff" stroke="#777"/>
+  <rect x="120" y="686" width="360" height="30" rx="6" fill="#fbf3dc" stroke="#777"/>
+  <use href="#tbl" x="138" y="694"/>
+  <text x="166" y="706" font-size="15" fill="#222">fact_subscription_lifecycle</text>
+  <g font-size="13" fill="#333">
+    <text x="138" y="738">subscription_id, event_number</text>
+    <text x="138" y="758">customer_id, event_type, changed_at</text>
+    <text x="138" y="778">from_status, to_status</text>
+    <text x="138" y="798">from_plan_id, to_plan_id</text>
+    <text x="138" y="818">mrr_delta, mrr</text>
+  </g>
+  <text x="545" y="856" text-anchor="end" font-size="12" fill="#444">Built from changes, full history every run</text>
+</svg>

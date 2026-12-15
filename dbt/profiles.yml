@@ -1,0 +1,13 @@
+# docker-compose.yml sets both variables: CDC_ENV is dev or prod, WAREHOUSE is the S3 folder of that environment.
+subscription_cdc:
+  target: athena
+  outputs:
+    athena:
+      type: athena
+      region_name: us-east-1
+      database: awsdatacatalog
+      schema: "cdc_{{ env_var('CDC_ENV') }}"
+      s3_data_dir: "{{ env_var('WAREHOUSE') }}"
+      s3_data_naming: table_unique
+      s3_staging_dir: "{{ env_var('WAREHOUSE') | replace('/warehouse/', '/athena-results/') }}"
+      threads: 4

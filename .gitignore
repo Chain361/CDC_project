@@ -1,0 +1,6 @@
+__pycache__/
+.env
+.claude/
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/

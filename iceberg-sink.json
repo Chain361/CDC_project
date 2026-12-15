@@ -1,0 +1,26 @@
+{
+  "connector.class": "org.apache.iceberg.connect.IcebergSinkConnector",
+  "tasks.max": "1",
+  "topics": "cdc.public.customers,cdc.public.subscriptions,cdc.public.plans",
+  "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+  "value.converter": "org.apache.kafka.connect.storage.StringConverter",
+
+  "transforms": "wrap,position",
+  "transforms.wrap.type": "org.apache.kafka.connect.transforms.HoistField$Value",
+  "transforms.wrap.field": "event",
+  "transforms.position.type": "org.apache.kafka.connect.transforms.InsertField$Value",
+  "transforms.position.topic.field": "kafka_topic",
+  "transforms.position.partition.field": "kafka_partition",
+  "transforms.position.offset.field": "kafka_offset",
+  "transforms.position.timestamp.field": "kafka_time",
+
+  "iceberg.tables": "cdc_${env:CDC_ENV}.raw_events",
+  "iceberg.tables.auto-create-enabled": "true",
+  "iceberg.tables.default-partition-by": "day(kafka_time)",
+  "iceberg.control.commit.interval-ms": "60000",
+  "iceberg.kafka.bootstrap.servers": "kafka:9092",
+
+  "iceberg.catalog.catalog-impl": "org.apache.iceberg.aws.glue.GlueCatalog",
+  "iceberg.catalog.io-impl": "org.apache.iceberg.aws.s3.S3FileIO",
+  "iceberg.catalog.client.region": "us-east-1"
+}

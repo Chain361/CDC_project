@@ -1,0 +1,35 @@
+# Added on top of docker-compose.yml on the AWS servers. Each server runs one service from it:
+# Database runs postgres, Kafka runs kafka, Worker runs connect and dbt.
+
+# The names "postgres" and "kafka" lead to the private IPs of those servers. infra/servers.yml puts the IPs
+# in .env on the Worker. The other two servers only need to find themselves, so they use 127.0.0.1.
+x-hosts: &hosts
+  - postgres:${DATABASE_IP:-127.0.0.1}
+  - kafka:${KAFKA_IP:-127.0.0.1}
+
+services:
+  postgres:
+    extra_hosts: *hosts
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?not set} # never fall back to the local password
+    ports: !override ["5432:5432"] # the firewall lets in only the Worker
+
+  kafka:
+    extra_hosts: *hosts
+    ports: ["9092:9092"]
+
+  connect:
+    extra_hosts: *hosts
+    depends_on: !reset null # they run on other servers
+    volumes: !reset null
+    environment:
+      AWS_SHARED_CREDENTIALS_FILE: !reset null # use the server's LabRole
+
+  generator:
+    extra_hosts: *hosts
+    depends_on: !reset null
+
+  dbt:
+    volumes: !override ["./dbt:/dbt:ro", "dbt-lock:/lock"]
+    environment:
+      AWS_SHARED_CREDENTIALS_FILE: !reset null # use the server's LabRole

@@ -1,0 +1,40 @@
+models:
+  - name: fact_subscription_lifecycle
+    description: >
+      One row per step in the life of a subscription. event_number counts the steps of one subscription: 1, 2, 3.
+      mrr_delta is the change in MRR and mrr is the MRR after it, both in whole currency units, not cents.
+      changed_at is when Postgres saved the change, in UTC.
+    columns:
+      - name: subscription_id
+        data_tests: [not_null]
+      - name: changed_at
+        data_tests: [not_null]
+      - name: mrr_delta
+        data_tests: [not_null]
+      - name: mrr
+        data_tests: [not_null]
+      - name: event_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [opening_balance, trial_started, trial_expired, activated, upgraded, downgraded, canceled,
+                         reactivated, past_due, payment_recovered]
+
+# check_gold.py covers the other cases with real changes in Postgres.
+unit_tests:
+  - name: first_change_at_the_snapshot_position
+    description: The snapshot comes first, although the change after it has the same LSN. One update changes plan and status.
+    model: fact_subscription_lifecycle
+    given:
+      - input: ref('changes')
+        rows:
+          - { source_table: plans, row_id: 1, lsn: 100, op: r, is_newest: true, row_json: '{"billing_period":"annual","price_cents":10000}' }
+          - { source_table: plans, row_id: 2, lsn: 100, op: r, is_newest: true, row_json: '{"billing_period":"monthly","price_cents":2000}' }
+          - { source_table: subscriptions, row_id: 7, lsn: 100, op: u, is_newest: true, row_json: '{"plan_id":2,"status":"past_due"}' }
+          - { source_table: subscriptions, row_id: 7, lsn: 100, op: r, is_newest: false, row_json: '{"plan_id":1,"status":"active"}' }
+    expect:
+      rows:
+        - { event_number: 1, event_type: opening_balance, to_status: active, to_plan_id: 1, mrr_delta: 8.3333333333, mrr: 8.3333333333 }
+        - { event_number: 2, event_type: upgraded, to_status: active, to_plan_id: 2, mrr_delta: 11.6666666667, mrr: 20 }
+        - { event_number: 3, event_type: past_due, to_status: past_due, to_plan_id: 2, mrr_delta: 0, mrr: 20 }

@@ -1,0 +1,143 @@
+name: subscription-cdc
+
+# The AWS servers set POSTGRES_PASSWORD in .env and add docker-compose.prod.yml. Locally neither is used.
+x-password: &password ${POSTGRES_PASSWORD:-dev_only_password}
+
+services:
+  postgres:
+    image: postgres:16.6
+    restart: unless-stopped
+    command: postgres -c wal_level=logical # lets Debezium read the change log
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: *password
+      PGPASSWORD: *password # lets check.py connect with psql
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro # runs once, on an empty database
+    healthcheck:
+      test: pg_isready -h localhost -U postgres -d app
+      interval: 5s
+      retries: 20
+    mem_limit: 512m
+
+  kafka:
+    image: apache/kafka:3.8.1
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_LOG_RETENTION_MS: -1 # never expire events, so they can always be replayed
+      KAFKA_OFFSETS_RETENTION_MINUTES: 525600 # remember the sink's position for a year (default 7 days), so a long break is safe
+      # One server, so one copy of everything.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    mem_limit: 1g
+
+  # Kafka Connect runs Debezium and the Iceberg sink. It stores its progress in Kafka, so it needs no data volume.
+  connect:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.20 AS plugin
+        RUN wget -q -O /p.zip https://hub-downloads.confluent.io/api/plugins/iceberg/iceberg-kafka-connect/versions/1.9.2/iceberg-iceberg-kafka-connect-1.9.2.zip \
+         && echo "52dab2ff2b9659008deec803d1c1e92813c5ffa7  /p.zip" | sha1sum -c \
+         && unzip -q /p.zip -d /plugin
+        FROM quay.io/debezium/connect:3.0.0.Final
+        COPY --from=plugin /plugin/iceberg-iceberg-kafka-connect-1.9.2 /kafka/connect/iceberg
+    restart: unless-stopped
+    # After a server reboot, depends_on is ignored. Debezium fails for good if Postgres is not up yet, so wait for both.
+    entrypoint:
+      - bash
+      - -c
+      - "until (: > /dev/tcp/postgres/5432 && : > /dev/tcp/kafka/9092) 2>/dev/null; do sleep 2; done; exec /docker-entrypoint.sh start"
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: connect
+      CONFIG_STORAGE_TOPIC: connect-configs
+      OFFSET_STORAGE_TOPIC: connect-offsets
+      STATUS_STORAGE_TOPIC: connect-status
+      OFFSET_FLUSH_INTERVAL_MS: 5000 # save progress every 5 s (default 60), so a crash repeats less
+      HEAP_OPTS: -Xms256m -Xmx768m
+      # Lets the connector files read these two, so the same files work for dev and prod.
+      CDC_ENV: ${CDC_ENV:-dev}
+      POSTGRES_PASSWORD: *password
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN: CDC_ENV|POSTGRES_PASSWORD
+      AWS_REGION: us-east-1
+      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+    volumes:
+      - ~/.aws:/aws:ro # Learner Lab keys, local only. The AWS servers use LabRole.
+    ports: ["127.0.0.1:8083:8083"]
+    healthcheck:
+      test: curl -fs http://localhost:8083/connectors
+      interval: 5s
+      retries: 30
+    mem_limit: 1536m
+
+  # Not started by "up". Use: docker compose run --rm generator --events 100
+  generator:
+    profiles: [tools]
+    build:
+      dockerfile_inline: |
+        FROM python:3.13-slim
+        RUN pip install --no-cache-dir "psycopg[binary]==3.2.10"
+    init: true
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgresql://postgres@postgres/app
+      PGPASSWORD: *password
+      PYTHONUNBUFFERED: 1
+    volumes:
+      - ./generator.py:/generator.py:ro
+    entrypoint: ["python", "/generator.py"]
+    mem_limit: 128m
+
+  # Not started by "up". Use: docker compose run --rm dbt build
+  dbt:
+    profiles: [tools]
+    build:
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        RUN pip install --no-cache-dir dbt-core==1.12.8 dbt-athena==1.11.3
+    # Gets the S3 location from Glue, then runs dbt. With the lock, a run waits for the one before it (at most
+    # 4 minutes, then exit code 75). So two runs never change the same table at once, whoever started them.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        WAREHOUSE=$$(python -c "import boto3; print(boto3.client('glue').get_database(Name='cdc_$$CDC_ENV')['Database']['LocationUri'])") &&
+        export WAREHOUSE && exec flock -w 240 -E 75 /lock/dbt dbt "$$@"
+      - dbt
+    environment:
+      CDC_ENV: ${CDC_ENV:-dev}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_SHARED_CREDENTIALS_FILE: /aws/credentials
+      DBT_TARGET_PATH: /tmp/target # the project folder is read-only
+      DBT_LOG_PATH: /tmp/logs
+    working_dir: /dbt
+    volumes:
+      - ./dbt:/dbt:ro
+      - dbt-lock:/lock
+      - ~/.aws:/aws:ro # Learner Lab keys, local only. The AWS servers use LabRole.
+    mem_limit: 768m
+
+volumes:
+  postgres-data:
+  kafka-data:
+  dbt-lock:

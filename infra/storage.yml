@@ -1,0 +1,41 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lakehouse storage for the subscription CDC pipeline. Deploy once per environment.
+
+Parameters:
+  Env:
+    Type: String
+    AllowedValues: [dev, prod]
+
+Resources:
+  # CloudFormation refuses to delete a bucket that still has files in it, so data cannot be lost by accident.
+  Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub subscription-cdc-${Env}-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: delete-old-query-results
+            Status: Enabled
+            Prefix: athena-results/
+            ExpirationInDays: 7
+
+  Database:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Sub cdc_${Env}
+        LocationUri: !Sub s3://${Bucket}/warehouse/
+
+Outputs:
+  Warehouse:
+    Value: !Sub s3://${Bucket}/warehouse/
+  AthenaResults:
+    Value: !Sub s3://${Bucket}/athena-results/
+  Database:
+    Value: !Ref Database

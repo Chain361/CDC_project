@@ -1,0 +1,16 @@
+name: subscription_cdc
+version: "1.0"
+profile: subscription_cdc
+flags:
+  send_anonymous_usage_stats: false
+
+# How the three *_current tables are updated. latest_changes holds the newest change of every row there ever was,
+# so each table only has to copy what is different. Nothing new in Bronze means nothing is written.
+models:
+  subscription_cdc:
+    +materialized: incremental
+    +incremental_strategy: merge
+    +table_type: iceberg
+    +delete_condition: src.is_deleted
+    +update_condition: src.kafka_offset <> target.kafka_offset
+    +insert_condition: not src.is_deleted

@@ -1,0 +1,136 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  The three prod servers of the subscription CDC pipeline.
+  First deploy storage.yml with Env=prod and copy the project files to its bucket (see README.md).
+
+Parameters:
+  # Postgres and Kafka keep their data on their server's own disk, and a new image replaces the server.
+  # So the image is fixed here instead of "latest". Changing it deletes the data.
+  Image:
+    Type: AWS::EC2::Image::Id
+    Default: ami-077b05da33b42e8ba # Amazon Linux 2023 in us-east-1
+
+# The servers get public IPs because they need the internet to download software. The network rules still let
+# nobody in from outside: use Session Manager to open a terminal.
+Resources:
+  WorkerRules:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Worker - nothing may connect to it
+
+  DatabaseRules:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Database - only the Worker may connect
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !GetAtt WorkerRules.GroupId }
+
+  KafkaRules:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Kafka - only the Worker may connect
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 9092, ToPort: 9092, SourceSecurityGroupId: !GetAtt WorkerRules.GroupId }
+
+  PostgresPassword:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      GenerateSecretString: { PasswordLength: 32, ExcludePunctuation: true }
+
+  Database:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t3.small
+      ImageId: !Ref Image
+      IamInstanceProfile: LabInstanceProfile
+      SecurityGroupIds: [!GetAtt DatabaseRules.GroupId]
+      BlockDeviceMappings:
+        - { DeviceName: /dev/xvda, Ebs: { VolumeSize: 10, VolumeType: gp3 } }
+      Tags: [{ Key: Name, Value: cdc-database }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          mkdir -p /opt/cdc/infra; cd /opt/cdc; touch .env; chmod 600 .env # server.sh adds the password to it
+          cat > .env <<END
+          SERVICE=postgres
+          CDC_ENV=prod
+          COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+          DEPLOY_FILES=s3://subscription-cdc-prod-${AWS::AccountId}/deploy/
+          PASSWORD_SECRET=${PostgresPassword}
+          END
+          aws s3 cp s3://subscription-cdc-prod-${AWS::AccountId}/deploy/infra/server.sh infra/ && bash infra/server.sh
+
+  Kafka:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t3.small
+      ImageId: !Ref Image
+      IamInstanceProfile: LabInstanceProfile
+      SecurityGroupIds: [!GetAtt KafkaRules.GroupId]
+      BlockDeviceMappings:
+        - { DeviceName: /dev/xvda, Ebs: { VolumeSize: 10, VolumeType: gp3 } }
+      Tags: [{ Key: Name, Value: cdc-kafka }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          mkdir -p /opt/cdc/infra; cd /opt/cdc; touch .env; chmod 600 .env # server.sh adds the password to it
+          cat > .env <<END
+          SERVICE=kafka
+          CDC_ENV=prod
+          COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+          DEPLOY_FILES=s3://subscription-cdc-prod-${AWS::AccountId}/deploy/
+          PASSWORD_SECRET=${PostgresPassword}
+          END
+          aws s3 cp s3://subscription-cdc-prod-${AWS::AccountId}/deploy/infra/server.sh infra/ && bash infra/server.sh
+
+  Worker:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t3.medium
+      ImageId: !Ref Image
+      IamInstanceProfile: LabInstanceProfile
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 2 } # 2 lets containers use LabRole
+      SecurityGroupIds: [!GetAtt WorkerRules.GroupId]
+      BlockDeviceMappings:
+        - { DeviceName: /dev/xvda, Ebs: { VolumeSize: 16, VolumeType: gp3 } }
+      Tags: [{ Key: Name, Value: cdc-worker }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          mkdir -p /opt/cdc/infra; cd /opt/cdc; touch .env; chmod 600 .env # server.sh adds the password to it
+          cat > .env <<END
+          SERVICE=connect
+          CDC_ENV=prod
+          COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+          DEPLOY_FILES=s3://subscription-cdc-prod-${AWS::AccountId}/deploy/
+          PASSWORD_SECRET=${PostgresPassword}
+          DATABASE_IP=${Database.PrivateIp}
+          KAFKA_IP=${Kafka.PrivateIp}
+          END
+          aws s3 cp s3://subscription-cdc-prod-${AWS::AccountId}/deploy/infra/server.sh infra/ && bash infra/server.sh
+
+  # Postgres keeps its change log while Kafka Connect is down, and Kafka never deletes events, so a disk can fill up.
+  Alerts:
+    Type: AWS::SNS::Topic
+
+  DiskAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: A disk on one of the three CDC servers is over 75% full
+      Namespace: subscription-cdc
+      MetricName: DiskUsedPercent # every server reports it every 5 minutes, see server.sh
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 75
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching # the servers are often stopped
+      AlarmActions: [!Ref Alerts]
+
+Outputs:
+  InstanceIds:
+    Value: !Sub ${Database} ${Kafka} ${Worker}
+  Worker:
+    Value: !Ref Worker
+  Alerts:
+    Value: !Ref Alerts

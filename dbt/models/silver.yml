@@ -1,0 +1,64 @@
+sources:
+  - name: bronze
+    schema: "{{ target.schema }}"
+    tables:
+      - name: raw_events
+
+models:
+  - name: customers_current
+    description: Every customer that exists in Postgres now.
+    columns:
+      - name: customer_id
+        data_tests: [unique, not_null]
+
+  - name: plans_current
+    description: Every plan that exists in Postgres now.
+    columns:
+      - name: plan_id
+        data_tests: [unique, not_null]
+
+  - name: subscriptions_current
+    description: Every subscription that exists in Postgres now, with its plan and status.
+    columns:
+      - name: subscription_id
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: { to: ref('customers_current'), field: customer_id }
+      - name: plan_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: { to: ref('plans_current'), field: plan_id }
+
+# The cases that real data rarely or never shows. Run: docker compose run --rm dbt test --select test_type:unit
+unit_tests:
+  - name: every_change_once_in_order
+    model: changes
+    given:
+      - input: source('bronze', 'raw_events')
+        rows:
+          # Plan 1: the first change after the snapshot has the same LSN as the snapshot.
+          - { kafka_offset: 1, event: '{"op":"u","source":{"table":"plans","lsn":100},"before":{"plan_id":1},"after":{"plan_id":1}}' }
+          - { kafka_offset: 2, event: '{"op":"r","source":{"table":"plans","lsn":100},"before":null,"after":{"plan_id":1}}' }
+          # Plan 2: deleted, then its insert is replayed.
+          - { kafka_offset: 3, event: '{"op":"c","source":{"table":"plans","lsn":200},"before":null,"after":{"plan_id":2}}' }
+          - { kafka_offset: 4, event: '{"op":"d","source":{"table":"plans","lsn":300},"before":{"plan_id":2},"after":null}' }
+          - { kafka_offset: 5, event: '{"op":"c","source":{"table":"plans","lsn":200},"before":null,"after":{"plan_id":2}}' }
+          # Plan 3: the same change twice.
+          - { kafka_offset: 6, event: '{"op":"c","source":{"table":"plans","lsn":400},"before":null,"after":{"plan_id":3}}' }
+          - { kafka_offset: 7, event: '{"op":"c","source":{"table":"plans","lsn":400},"before":null,"after":{"plan_id":3}}' }
+          # Plan 4 becomes plan 5: Debezium sends a delete and an insert with one LSN.
+          - { kafka_offset: 8, event: '{"op":"d","source":{"table":"plans","lsn":500},"before":{"plan_id":4},"after":null}' }
+          - { kafka_offset: 9, event: '{"op":"c","source":{"table":"plans","lsn":500},"before":null,"after":{"plan_id":5}}' }
+    expect:
+      rows:
+        - { row_id: 1, kafka_offset: 1, is_newest: true }
+        - { row_id: 1, kafka_offset: 2, is_newest: false }
+        - { row_id: 2, kafka_offset: 3, is_newest: false }
+        - { row_id: 2, kafka_offset: 4, is_newest: true }
+        - { row_id: 3, kafka_offset: 6, is_newest: true }
+        - { row_id: 4, kafka_offset: 8, is_newest: true }
+        - { row_id: 5, kafka_offset: 9, is_newest: true }

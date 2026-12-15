@@ -24,14 +24,48 @@ Three source tables: `customers`, `subscriptions`, `plans`.
 
 ## Data Model
 
-![Data model: Bronze raw events, Silver current tables, Gold lifecycle facts](docs/data-model.drawio.svg)
+![Data model: Bronze raw events, Silver current tables, Gold lifecycle facts](docs/data-model.drawio.png)
+
+## Bronze: every raw change
+
+One Iceberg table, `raw_events`, holds every event Debezium sent to Kafka, exactly once and never changed.
+Silver and Gold are built from it, so they can always be rebuilt from scratch. Its columns:
+
+| Column                            | Meaning                                                                                                                                                         |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kafka_topic`                     | Which Postgres table changed: `cdc.public.customers`, `cdc.public.subscriptions` or `cdc.public.plans`                                                          |
+| `kafka_partition`, `kafka_offset` | Where the event is in Kafka. Together they identify one event                                                                                                   |
+| `kafka_time`                      | When Kafka received the event. The table is partitioned by its day                                                                                              |
+| `event`                           | The whole Debezium event as JSON text: `op` (`c` create, `u` update, `d` delete, `r` snapshot), `before`, `after`, and `source` with `table`, `lsn` and `ts_ms` |
+
+Example: the full history of one subscription, oldest change first. Run it in Athena:
+
+```sql
+SELECT kafka_offset,
+       json_extract_scalar(event, '$.op') AS op,
+       cast(json_extract_scalar(event, '$.source.lsn') AS bigint) AS lsn,
+       json_format(json_extract(event, '$.before')) AS before,
+       json_format(json_extract(event, '$.after')) AS after
+FROM cdc_prod.raw_events
+WHERE kafka_topic = 'cdc.public.subscriptions'
+  AND coalesce(json_extract_scalar(event, '$.after.subscription_id'),
+               json_extract_scalar(event, '$.before.subscription_id')) = '74'
+ORDER BY lsn
+```
+
+How it is written (the settings are in `iceberg-sink.json`):
+
+1. The Iceberg sink reads the three Kafka topics and saves each event as text, so a new source column can never break loading.
+2. It adds the Kafka topic, partition, offset and time to every row, and saves to S3 once a minute.
+3. Kafka and the table save together, so a crash while saving neither loses nor repeats an event. `check_bronze.py` proves it.
+4. Debezium itself can send the same change twice. Bronze keeps both copies. Silver removes them.
 
 ## Silver: what Support uses
 
 Three Iceberg tables hold every row that exists in Postgres now: `customers_current`, `subscriptions_current` and `plans_current`.
 A row deleted in Postgres is removed from them. Their last column, `kafka_offset`, says which Bronze event the row comes from.
 
-Example: one customer's details, plan and status. Run it in Athena (use `cdc_dev` for local data):
+Example: one customer's details, plan and status. Run it in Athena:
 
 ```sql
 SELECT c.customer_id, c.name, c.email, c.country,
@@ -64,8 +98,6 @@ How dbt builds them (the SQL is in `dbt/models/`):
 | `from_plan_id`, `to_plan_id`      | Plan before and after                                                                     |
 | `mrr_delta`, `mrr`                | The change in MRR, and the MRR after it. In whole currency units, not cents               |
 
-The examples use `cdc_prod`. Use `cdc_dev` for local data.
-
 **Product: how do subscriptions move between states this month?**
 
 ```sql
@@ -92,6 +124,12 @@ WHERE changed_at >= date_trunc('month', current_date)
 GROUP BY 1
 ORDER BY mrr_change DESC
 ```
+
+## Data quality
+
+- **Every 5 minutes:** dbt tests that IDs are unique and filled in, subscriptions point to real customers and plans, and Gold has valid event types and MRR. A failed test stops bad data reaching Gold.
+- **Tricky cases:** dbt unit tests cover duplicates, replayed events and deletes on made-up data.
+- **Against Postgres:** the `check*.py` scripts prove Bronze, Silver and Gold match Postgres exactly, even after crashes, restarts and full rebuilds.
 
 ## Architecture
 
